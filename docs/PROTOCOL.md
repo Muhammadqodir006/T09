@@ -1,4 +1,4 @@
-# Protocol — Team 12 job runner
+# Protocol — Team 09 job runner
 
 ## 1. General rules
 - Transport: TCP for both links (client→server, worker→server).

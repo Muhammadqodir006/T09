@@ -18,10 +18,10 @@ One connection = one request + one reply, then both close.
 
 | Request                              | Reply (success)                 | Other replies                       |
 |--------------------------------------|---------------------------------|-------------------------------------|
-| `SUBMIT <timeout> <prio> <command>`  | `OK T12-7`                      | `ERR <reason>`                      |
-| `STATUS <id>`                        | `OK T12-7 <state>`              | `UNKNOWN T12-7`                     |
-| `CANCEL <id>`                        | `OK T12-7 CANCELLED`            | `FINISHED T12-7`, `UNKNOWN T12-7`   |
-| `FETCH <id>`                         | `DATA T12-7 <len>\n` + len bytes| `NOTFINISHED T12-7`, `UNKNOWN T12-7`|
+| `SUBMIT <timeout> <prio> <command>`  | `OK T09-7`                      | `ERR <reason>`                      |
+| `STATUS <id>`                        | `OK T09-7 <state>`              | `UNKNOWN T09-7`                     |
+| `CANCEL <id>`                        | `OK T09-7 CANCELLED`            | `FINISHED T09-7`, `UNKNOWN T09-7`   |
+| `FETCH <id>`                         | `DATA T09-7 <len>\n` + len bytes| `NOTFINISHED T09-7`, `UNKNOWN T09-7`|
 
 `<timeout>` is an integer ≥ 1, `<prio>` is an integer 0–9 (the client sends 0 when
 not given). `<state>` is one of:
@@ -32,12 +32,12 @@ not given). `<state>` is one of:
 ### What the client prints (contract of Details 1 §5.3)
 | Reply              | stdout                     | stderr                  | exit |
 |--------------------|----------------------------|-------------------------|------|
-| `OK T12-7`         | `T12-7`                    |                         | 0    |
-| `OK T12-7 <state>` | `T12-7 <state>`            |                         | 0    |
-| `FINISHED T12-7`   | `T12-7 ALREADY FINISHED`   |                         | 1    |
+| `OK T09-7`         | `T09-7`                    |                         | 0    |
+| `OK T09-7 <state>` | `T09-7 <state>`            |                         | 0    |
+| `FINISHED T09-7`   | `T09-7 ALREADY FINISHED`   |                         | 1    |
 | `DATA T12-7 <len>` | the len bytes, nothing else|                         | 0    |
-| `NOTFINISHED T12-7`| (nothing)                  | `T12-7 NOT FINISHED`    | 1    |
-| `UNKNOWN T12-7`    | `T12-7 UNKNOWN`            |                         | 2    |
+| `NOTFINISHED T09-7`| (nothing)                  | `T09-7 NOT FINISHED`    | 1    |
+| `UNKNOWN T09-7`    | `T09-7 UNKNOWN`            |                         | 2    |
 | cannot connect     |                            | `client: cannot connect to <host>:<port>` | 3 |
 | `ERR <reason>` / connection lost | | `client: <reason>`   | 4    |
 
@@ -76,13 +76,13 @@ Every RESULT frees one slot on that worker.
 ## 5. Example
 ```
 client → server   SUBMIT 10 0 echo hello
-server → client   OK T12-1
-server → worker   RUN T12-1 10 echo hello
-worker → server   RESULT T12-1 6 DONE 0
+server → client   OK T09-1
+server → worker   RUN T09-1 10 echo hello
+worker → server   RESULT T09-1 6 DONE 0
                   hello\n
-client → server   STATUS T12-1
-server → client   OK T12-1 DONE 0
-client → server   FETCH T12-1
-server → client   DATA T12-1 6
+client → server   STATUS T09-1
+server → client   OK T09-1 DONE 0
+client → server   FETCH T09-1
+server → client   DATA T09-1 6
                   hello\n
 ```

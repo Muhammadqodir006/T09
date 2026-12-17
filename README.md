@@ -6,13 +6,13 @@ Team leader: (name)
 
 | Component | Files | Owner |
 |---|---|---|
-| Protocol and line I/O | src/proto.c, src/proto.h, docs/PROTOCOL.md | Akmal |
+| Protocol and line I/O | src/proto.c, src/proto.h, docs/PROTOCOL.md | Muhammadqodir |
 | Server (connections, requests) | src/server.c | Ikrom |
 | Scheduler (priority with aging) | src/sched.c | Shoma'ruf |
 | Job table and journal (Part 2) | src/jobs.c | Abdulloh |
 | Worker (fork/exec, timeout, cancel) | src/worker.c | Shoma'ruf |
-| Client | src/client.c | Akmal |
-| Tests and report | tests/, report.pdf | Sharofiddin |
+| Client | src/client.c | Muhammadqodir |
+| Tests and report | tests/, report.pdf | Sharofiddin Akmal |
 
 ## Build
 

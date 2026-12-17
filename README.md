@@ -10,7 +10,7 @@ Team leader: (name)
 | Server (connections, requests) | src/server.c | Ikrom |
 | Scheduler (priority with aging) | src/sched.c | Shoma'ruf |
 | Job table and journal (Part 2) | src/jobs.c | Abdulloh |
-| Worker (fork/exec, timeout, cancel) | src/worker.c | (name) |
+| Worker (fork/exec, timeout, cancel) | src/worker.c | Shoma'ruf |
 | Client | src/client.c | Akmal |
 | Tests and report | tests/, report.pdf | Sharofiddin |
 

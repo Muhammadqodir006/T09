@@ -37,8 +37,11 @@ static void handle_submit(int c, char *line)
 
     char id[24];
     pthread_mutex_lock(&tab_lock);
-    job *j = job_new((int)to, (int)pr, cmd);
-    snprintf(id, sizeof id, "%s", j->id);
+    if (jobs_submit((int)to, (int)pr, cmd, id, sizeof id) != 0) {
+        pthread_mutex_unlock(&tab_lock);
+        say(c, "ERR JOURNAL\n");
+        return;
+    }
     sched_dispatch();
     pthread_mutex_unlock(&tab_lock);
     printf("server: job accepted %s\n", id);
@@ -67,41 +70,39 @@ static void handle_client(int c, char *line)
         else if (job_finished(j)) res = 1;
         else {
             int was_running = (j->st == J_RUNNING);
-            j->st = J_CANCELLED;                  /* decided here, under the lock */
-            if (was_running) sched_cancel_running(j);
-            res = 0;
+            if (job_set_state(j, "CANCELLED") != 0) res = 3;   /* journal failed */
+            else {
+                if (was_running) sched_cancel_running(j);
+                res = 0;
+            }
         }
         pthread_mutex_unlock(&tab_lock);
         if (res == 0) { printf("server: job cancelled %s\n", id); fflush(stdout); say(c, "OK %s CANCELLED\n", id); }
         else if (res == 1) say(c, "FINISHED %s\n", id);
+        else if (res == 3) say(c, "ERR JOURNAL\n");
         else say(c, "UNKNOWN %s\n", id);
     } else if (strcmp(verb, "FETCH") == 0) {
-        char *out = NULL; size_t len = 0; int res;
+        size_t len = 0; int res;
         pthread_mutex_lock(&tab_lock);
         job *j = job_find(id);
         if (!j) res = 2;
         else if (!job_finished(j)) res = 1;
-        else { res = 0; out = j->out; len = j->outlen; }   /* never freed, never changed */
+        else res = 0;
         pthread_mutex_unlock(&tab_lock);
         if (res == 2) say(c, "UNKNOWN %s\n", id);
         else if (res == 1) say(c, "NOTFINISHED %s\n", id);
-        else { say(c, "DATA %s %zu\n", id, len); if (len) write_all(c, out, len); }
+        else {                                       /* out/<id> never changes once finished */
+            char *out = jobs_load_output(id, &len);
+            say(c, "DATA %s %zu\n", id, len);
+            if (len) write_all(c, out, len);
+            free(out);
+        }
     } else {
         say(c, "ERR BAD_REQUEST\n");
     }
 }
 
 /* ---------- a worker: stays connected, sends RESULT lines ---------- */
-
-static void apply_state(job *j, const char *s)
-{
-    int v;
-    if (sscanf(s, "DONE %d", &v) == 1)              { j->st = J_DONE; j->code = v; }
-    else if (strcmp(s, "KILLED TIMEOUT") == 0)       j->st = J_TIMEOUT;
-    else if (sscanf(s, "KILLED SIGNAL %d", &v) == 1) { j->st = J_SIGNAL; j->sig = v; }
-    else if (strcmp(s, "CANCELLED") == 0)            j->st = J_CANCELLED;
-    else                                             { j->st = J_DONE; j->code = 255; }
-}
 
 static void handle_worker(int c, linereader *lr, const char *hello)
 {
@@ -131,11 +132,15 @@ static void handle_worker(int c, linereader *lr, const char *hello)
         pthread_mutex_lock(&tab_lock);
         job *j = job_find(id);
         if (j && j->st == J_RUNNING && j->worker == idx) {
-            apply_state(j, line + off);
-            j->out = body; j->outlen = len;
-            body = NULL;
-            printf("server: job finished %s\n", id);
-            fflush(stdout);
+            char st[64];
+            snprintf(st, sizeof st, "%s", line + off);
+            if (!job_state_valid(st))
+                snprintf(st, sizeof st, "DONE 255");
+            jobs_save_output(j->id, body, len);          /* first the output ... */
+            if (job_set_state(j, st) == 0) {             /* ... then the state */
+                printf("server: job finished %s\n", id);
+                fflush(stdout);
+            }
         }
         sched_job_done(idx);                   /* the slot is free in every case */
         sched_dispatch();
@@ -171,6 +176,19 @@ static void *conn_thread(void *arg)
     return NULL;
 }
 
+static int listen_fd = -1;
+
+/* SIGTERM / SIGINT: say so, close the listening socket, leave at once.
+   Every journal line is already on the disk, so nothing is lost. */
+static void on_term(int sig)
+{
+    static const char msg[] = "server: shutting down\n";
+    (void)sig;
+    write(1, msg, sizeof msg - 1);
+    if (listen_fd >= 0) close(listen_fd);
+    _exit(0);
+}
+
 int main(int argc, char **argv)
 {
     signal(SIGPIPE, SIG_IGN);
@@ -180,7 +198,22 @@ int main(int argc, char **argv)
         return 1;
     }
     int port = atoi(argv[1]);
+
+    int rec = jobs_init("jobs.log");                 /* replay BEFORE listen() */
+    if (rec < 0) {
+        fprintf(stderr, "server: cannot open jobs.log\n");
+        return 1;
+    }
+    if (rec > 0)
+        printf("server: recovered %d jobs from jobs.log\n", rec);
+
     int L = server_listen(port);
+    listen_fd = L;
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_handler = on_term;
+    sigaction(SIGTERM, &sa, NULL);
+    sigaction(SIGINT, &sa, NULL);
     printf("server: listening on port %d\n", port);
 
     for (;;) {

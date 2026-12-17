@@ -33,14 +33,45 @@ static long now_ms(void)
     return ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
 }
 
-/* SIGTERM: kill every job's process group, then leave. */
-static void on_term(int sig)
+static volatile int terminating;
+
+/* Kill every job's process group; the job threads reap them and report
+   KILLED SIGNAL 9. Wait (at most 1.5 s) until all reports are sent, then leave. */
+static void terminate_and_exit(void)
 {
-    (void)sig;
+    pthread_mutex_lock(&run_lock);
+    terminating = 1;
     for (int i = 0; i < MAXRUN; i++)
         if (run[i].active && run[i].pid > 0)
             kill(-run[i].pid, SIGKILL);
+    pthread_mutex_unlock(&run_lock);
+
+    for (int t = 0; t < 150; t++) {
+        int busy = 0;
+        pthread_mutex_lock(&run_lock);
+        for (int i = 0; i < MAXRUN; i++)
+            if (run[i].active) busy = 1;
+        pthread_mutex_unlock(&run_lock);
+        if (!busy) break;
+        usleep(10000);
+    }
+    fflush(stdout);
     _exit(0);
+}
+
+/* SIGTERM and SIGINT are blocked in every thread; this one waits for them. */
+static void *signal_thread(void *arg)
+{
+    sigset_t set;
+    int sig;
+    (void)arg;
+    sigemptyset(&set);
+    sigaddset(&set, SIGTERM);
+    sigaddset(&set, SIGINT);
+    sigwait(&set, &sig);
+    fprintf(stderr, "worker: got signal %d, killing jobs\n", sig);
+    terminate_and_exit();
+    return NULL;
 }
 
 static void send_result(const char *id, const char *state, const char *out, size_t len)
@@ -80,7 +111,9 @@ static void *job_thread(void *p)
         dup2(pfd[1], 1);
         dup2(pfd[1], 2);                              /* stdout and stderr together */
         signal(SIGPIPE, SIG_DFL);
-        signal(SIGTERM, SIG_DFL);
+        sigset_t none;                                /* jobs get a normal signal mask */
+        sigemptyset(&none);
+        sigprocmask(SIG_SETMASK, &none, NULL);
         execl("/bin/sh", "sh", "-c", a->cmd, (char *)NULL);
         _exit(127);
     }
@@ -89,7 +122,7 @@ static void *job_thread(void *p)
 
     pthread_mutex_lock(&run_lock);
     run[slot].pid = pid;
-    int early_cancel = run[slot].cancel;
+    int early_cancel = run[slot].cancel || terminating;
     pthread_mutex_unlock(&run_lock);
     if (early_cancel) kill(-pid, SIGKILL);
 
@@ -159,11 +192,14 @@ int main(int argc, char **argv)
     int K = argc == 4 ? atoi(argv[3]) : 1;
     if (K < 1) K = 1;
 
-    struct sigaction sa;
-    memset(&sa, 0, sizeof sa);
-    sa.sa_handler = on_term;
-    sigaction(SIGTERM, &sa, NULL);
-    sigaction(SIGINT, &sa, NULL);
+    sigset_t blocked;                                 /* before any thread exists */
+    sigemptyset(&blocked);
+    sigaddset(&blocked, SIGTERM);
+    sigaddset(&blocked, SIGINT);
+    pthread_sigmask(SIG_BLOCK, &blocked, NULL);
+    pthread_t st;
+    pthread_create(&st, NULL, signal_thread, NULL);
+    pthread_detach(st);
 
     sock = client_connect(host, port);
     fcntl(sock, F_SETFD, FD_CLOEXEC);                 /* jobs must not inherit it */
@@ -210,6 +246,6 @@ int main(int argc, char **argv)
         }
     }
     fprintf(stderr, "worker: server closed the connection\n");
-    on_term(0);                                       /* kill the jobs, leave */
+    terminate_and_exit();                             /* kill the jobs, leave */
     return 1;
 }

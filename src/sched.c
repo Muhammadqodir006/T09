@@ -26,8 +26,11 @@ void sched_remove_worker(int idx)
     ws[idx].running = 0;
     for (int i = 0; i < njobs; i++)
         if (jobs[i]->st == J_RUNNING && jobs[i]->worker == idx) {
-            jobs[i]->st = J_QUEUED;          /* the worker is gone: run it again */
-            jobs[i]->worker = -1;
+            /* the worker is gone: run the job again */
+            if (job_set_state(jobs[i], "QUEUED") != 0) {
+                jobs[i]->st = J_QUEUED;
+                jobs[i]->worker = -1;
+            }
         }
 }
 
@@ -81,7 +84,10 @@ void sched_dispatch(void)
             return;
         char msg[MAX_LINE];
         int n = snprintf(msg, sizeof msg, "RUN %s %d %s\n", j->id, j->timeout, j->cmd);
-        j->st = J_RUNNING;
+        if (job_set_state(j, "RUNNING") != 0) {   /* journal failed: try again later */
+            fprintf(stderr, "server: journal write failed\n");
+            return;
+        }
         j->worker = w;
         ws[w].running++;
         if (write_all(ws[w].fd, msg, (size_t)n) < 0)

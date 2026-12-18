@@ -1,6 +1,6 @@
 # SOC 3010 Term Project: Job Runner (Team 09)
 
-Team leader: (name)
+Team leader: Muhammadqodir
 
 ## Team and ownership
 
